@@ -1,0 +1,166 @@
+name: line
+
+# Builds one PHP line natively on amd64 and arm64, runs every test against the
+# exact images, and on main publishes them: the tested digests are copied to the
+# registry, joined into one multi-arch image, signed, checked, and only then tagged.
+on:
+  workflow_call:
+    inputs:
+      line:
+        description: "PHP line, such as 8.5"
+        required: true
+        type: string
+      publish:
+        required: true
+        type: boolean
+      simulate_failure:
+        description: "Drill: make the release gate fail"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/encortomx/php
+
+jobs:
+  build:
+    name: build ${{ inputs.line }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
+    services:
+      registry:
+        image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build identity
+        id: build
+        env:
+          LINE: ${{ inputs.line }}
+          RUN: ${{ github.run_number }}
+        run: |
+          echo "id=$LINE-$(date -u +%Y%m%d).$RUN" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          grep -E '^FRANKENPHP_IMAGE=' "versions/$LINE.env" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=host
+          buildkitd-config-inline: |
+            [registry."localhost:5000"]
+              http = true
+
+      - name: Build the builder and the runtime
+        env:
+          BUILD_ID: ${{ steps.build.outputs.id }}
+          BUILD_DATE: ${{ steps.build.outputs.date }}
+        run: |
+          for target in builder runtime; do
+            docker buildx build --push --provenance=mode=max --sbom=true \
+              --build-arg FRANKENPHP_IMAGE="$FRANKENPHP_IMAGE" \
+              --build-arg BUILD_DATE="$BUILD_DATE" --build-arg BUILD_ID="$BUILD_ID" \
+              --target "$target" -t "localhost:5000/php:$target" .
+            docker pull -q "localhost:5000/php:$target"
+          done
+
+      - name: Check the image metadata for private names
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+        run: |
+          names="$(mktemp)"
+          printf '%s\n' "$PRIVATE_NAMES" > "$names"
+          for target in builder runtime; do
+            ./test/privacy.sh --names "$names" --image "localhost:5000/php:$target"
+          done
+
+      - name: Run every test against these images
+        env:
+          FIXTURE_BUILD: docker buildx build --push
+          FIXTURE_REGISTRY: localhost:5000
+          SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
+          ARCH: ${{ matrix.arch }}
+        run: ./test/run-all.sh localhost:5000/php:runtime localhost:5000/php:builder "$ARCH"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.publish
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy the tested images to the registry by digest
+        if: inputs.publish
+        env:
+          STAGING: staging-${{ github.run_id }}-${{ inputs.line }}-${{ matrix.arch }}
+        run: |
+          mkdir -p digests
+          for target in builder runtime; do
+            tested="sha256:$(skopeo inspect --raw --tls-verify=false "docker://localhost:5000/php:$target" | sha256sum | cut -d' ' -f1)"
+            skopeo copy --all --preserve-digests --src-tls-verify=false \
+              "docker://localhost:5000/php:$target" "docker://$IMAGE:$STAGING-$target"
+            published="sha256:$(skopeo inspect --raw "docker://$IMAGE:$STAGING-$target" | sha256sum | cut -d' ' -f1)"
+            [ "$tested" = "$published" ] || { echo "the copy changed $target: $tested -> $published" >&2; exit 1; }
+            echo "$published" > "digests/$target"
+          done
+          docker run --rm --entrypoint php localhost:5000/php:runtime -r 'echo PHP_VERSION;' > digests/php-version
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.publish
+        with:
+          name: digests-${{ inputs.line }}-${{ matrix.arch }}
+          path: digests/
+          retention-days: 1
+
+  publish:
+    name: publish ${{ inputs.line }}
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-${{ inputs.line }}-*
+          path: digests
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Join, sign, check and tag
+        env:
+          LINE: ${{ inputs.line }}
+          RUN: ${{ github.run_number }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/line.yml@${{ github.ref }}
+        run: ./scripts/publish.sh digests "$LINE" "$RUN" "$IDENTITY"

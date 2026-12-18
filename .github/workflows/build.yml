@@ -1,0 +1,67 @@
+name: build
+
+# Daily rebuild, every push to main, and manual runs. Each PHP line is its own
+# job: one line failing never blocks the other.
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Drill: make the release gate fail for one line"
+        type: choice
+        options: [none, "8.4", "8.5"]
+        default: none
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  privacy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Privacy guard self-test
+        run: ./test/privacy-selftest.sh
+      - name: Scan the whole history for private names
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+        run: |
+          names="$(mktemp)"
+          printf '%s\n' "$PRIVATE_NAMES" > "$names"
+          ./test/privacy.sh --names "$names"
+
+  line-8-5:
+    needs: privacy
+    uses: ./.github/workflows/line.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    secrets: inherit
+    with:
+      line: "8.5"
+      publish: ${{ github.ref == 'refs/heads/main' }}
+      simulate_failure: ${{ inputs.simulate_failure == '8.5' }}
+
+  line-8-4:
+    needs: privacy
+    uses: ./.github/workflows/line.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    secrets: inherit
+    with:
+      line: "8.4"
+      publish: ${{ github.ref == 'refs/heads/main' }}
+      simulate_failure: ${{ inputs.simulate_failure == '8.4' }}
