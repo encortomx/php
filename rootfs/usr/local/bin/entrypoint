@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs under tini as PID 1. Prepares the Laravel writable dirs, then starts the
+# container's command.
+set -eu
+
+base="${APP_BASE_DIR:-/var/www/html}"
+
+# An empty volume over storage/ (a Kubernetes emptyDir) arrives without the
+# directories Laravel and Octane write to. dash has no mkdir and the image has no
+# coreutils, so curl --create-dirs builds each path while writing an empty file.
+if [ -f "$base/artisan" ]; then
+  for dir in storage/app/public storage/framework/cache/data storage/framework/sessions \
+    storage/framework/testing storage/framework/views storage/logs bootstrap/cache; do
+    [ -d "$base/$dir" ] && continue
+    curl -fsS --create-dirs -o "$base/$dir/.gitignore" file:///dev/null \
+      || { echo "entrypoint: cannot create $base/$dir; mount it writable" >&2; exit 1; }
+  done
+fi
+
+exec "$@"

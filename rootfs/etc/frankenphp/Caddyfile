@@ -1,0 +1,29 @@
+# Serves the Laravel app. Two modes, picked by LARAVEL_OCTANE, which Octane sets to
+# 1 when it starts FrankenPHP with this file (php artisan octane:start --caddyfile=…).
+{
+	{$CADDY_GLOBAL_OPTIONS}
+	import octane/global-{$LARAVEL_OCTANE:0}.caddyfile
+	import caddyfile-global.d/*.caddyfile
+}
+
+{$CADDY_EXTRA_CONFIG}
+
+import caddyfile.d/*.caddyfile
+
+:{$CADDY_HTTP_PORT:8080} {
+	log {
+		level {$CADDY_SERVER_LOG_LEVEL:WARN}
+	}
+
+	@healthcheck path {$HEALTHCHECK_PATH:/healthcheck}
+	log_skip @healthcheck
+	handle @healthcheck {
+		respond "OK" 200
+	}
+
+	handle {
+		root * {$APP_BASE_DIR:/var/www/html}/public
+		import caddyfile-server.d/*.caddyfile
+		import octane/server-{$LARAVEL_OCTANE:0}.caddyfile
+	}
+}

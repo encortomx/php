@@ -12,3 +12,54 @@ RUN apt-get update \
       curl procps sleepenh tini netbase media-types tzdata ca-certificates libcap2-bin \
  && rm -rf /var/lib/apt/lists/*
 COPY --chmod=755 bin/pkg-closure /usr/local/bin/pkg-closure
+# gd without AVIF: its AV1 codecs weigh ~21 MB installed and the runtime has a
+# 79 MB budget. --with-avif is only added when asked for.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libfreetype-dev libjpeg62-turbo-dev libpng-dev libwebp-dev \
+ && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+ && docker-php-ext-install -j"$(nproc)" gd \
+ && install-php-extensions pcntl pdo_mysql pdo_pgsql redis zip apcu bcmath sockets exif uv intl \
+ && rm -rf /var/lib/apt/lists/*
+
+# ---- rootfs: the runtime filesystem, assembled from whole Debian packages.
+FROM builder AS rootfs
+COPY rootfs/ /rootfs-static/
+COPY LICENSE /usr/share/licenses/this-image
+COPY licenses/php /usr/share/licenses/php
+COPY licenses/frankenphp /usr/share/licenses/frankenphp
+RUN set -eu; \
+    pkg-closure \
+      --keep-bin dash,curl,procps,sleepenh,tini \
+      --pkg base-files,netbase,tzdata,ca-certificates,media-types \
+      --out /out \
+      /usr/local/bin/frankenphp /usr/local/bin/php /usr/local/lib/libphp.so \
+      $(find /usr/local/lib/php/extensions -name '*.so') \
+      /usr/bin/dash /usr/bin/curl /usr/bin/pgrep /usr/bin/sleepenh /usr/bin/tini; \
+    mkdir -p /out/usr/local/etc /out/etc/ssl/certs /out/usr/share/licenses; \
+    cp -a /usr/local/etc/php /out/usr/local/etc/; \
+    cp -a /etc/ld.so.conf /etc/ld.so.conf.d /out/etc/; \
+    ldconfig -r /out; \
+    cp -L /etc/ssl/certs/ca-certificates.crt /out/etc/ssl/certs/; \
+    cp /usr/share/licenses/this-image /usr/share/licenses/php /usr/share/licenses/frankenphp /out/usr/share/licenses/; \
+    cp -a /rootfs-static/. /out/; \
+    find /out/etc/frankenphp -name .keep -delete; \
+    mkdir -p /out/tmp /out/data /out/config /out/var/www/html; \
+    chmod 1777 /out/tmp; \
+    find /out -xdev -type f -perm /6000 -exec chmod a-s {} +
+
+# ---- runtime: what gets deployed.
+FROM scratch AS runtime
+COPY --from=rootfs /out/ /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PHP_INI_DIR=/usr/local/etc/php \
+    PHP_BINARY=/usr/local/bin/php \
+    APP_BASE_DIR=/var/www/html \
+    CADDY_HTTP_PORT=8080 \
+    CADDY_HTTPS_PORT=8443 \
+    XDG_CONFIG_HOME=/config \
+    XDG_DATA_HOME=/data
+WORKDIR /var/www/html
+USER www-data
+EXPOSE 8080 8443
+ENTRYPOINT ["tini", "--", "entrypoint"]
+CMD ["php", "artisan", "octane:start", "--server=frankenphp", "--host=0.0.0.0", "--port=8080", "--caddyfile=/etc/frankenphp/Caddyfile", "--admin-port=2019"]

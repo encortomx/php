@@ -1,0 +1,8 @@
+admin {$CADDY_SERVER_ADMIN_HOST:localhost}:{$CADDY_SERVER_ADMIN_PORT:2019}
+frankenphp {
+	worker {
+		file "{$APP_PUBLIC_PATH}/frankenphp-worker.php"
+		{$CADDY_SERVER_WORKER_DIRECTIVE}
+		{$CADDY_SERVER_WATCH_DIRECTIVES}
+	}
+}
