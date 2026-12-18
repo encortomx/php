@@ -1,0 +1,11 @@
+mercure {
+	issuer {$MERCURE_TRUSTED_ISSUERS:https://localhost} {
+		publisher {
+			jwt {env.MERCURE_PUBLISHER_JWT_KEY} {$MERCURE_PUBLISHER_JWT_ALG:HS256}
+		}
+		subscriber {
+			jwt {env.MERCURE_SUBSCRIBER_JWT_KEY} {$MERCURE_SUBSCRIBER_JWT_ALG:HS256}
+		}
+	}
+	{$MERCURE_EXTRA_DIRECTIVES}
+}

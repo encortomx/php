@@ -1,8 +1,15 @@
-# Serves the Laravel app. Two modes, picked by LARAVEL_OCTANE, which Octane sets to
-# 1 when it starts FrankenPHP with this file (php artisan octane:start --caddyfile=…).
+# Serves the Laravel app with the behaviour of serversideup/php's FrankenPHP
+# variation (docs/compat.md). LARAVEL_OCTANE picks the mode: Octane sets it to 1
+# when it starts FrankenPHP with this file (php artisan octane:start --caddyfile=…).
 {
 	{$CADDY_GLOBAL_OPTIONS}
 	import octane/global-{$LARAVEL_OCTANE:0}.caddyfile
+	log default {
+		output {$CADDY_LOG_OUTPUT:stderr}
+		import log-format/{$CADDY_LOG_FORMAT:auto}.caddyfile
+		level {$CADDY_SERVER_LOG_LEVEL:INFO}
+	}
+	import trusted-proxy/{$TRUSTED_PROXY:cloudflare}.caddyfile
 	import caddyfile-global.d/*.caddyfile
 }
 
@@ -10,9 +17,20 @@
 
 import caddyfile.d/*.caddyfile
 
-:{$CADDY_HTTP_PORT:8080} {
+{$CADDY_HTTP_SERVER_ADDRESS:http://}:{$CADDY_HTTP_PORT:8080} {
 	log {
-		level {$CADDY_SERVER_LOG_LEVEL:WARN}
+		output {$CADDY_LOG_OUTPUT:stderr}
+		import log-format/{$CADDY_LOG_FORMAT:auto}.caddyfile
+		level {$CADDY_SERVER_LOG_LEVEL:INFO}
+	}
+
+	header {
+		defer
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
 	}
 
 	@healthcheck path {$HEALTHCHECK_PATH:/healthcheck}
@@ -21,8 +39,27 @@ import caddyfile.d/*.caddyfile
 		respond "OK" 200
 	}
 
+	# Files that may expose secrets; /.well-known/ stays reachable (RFC 8615).
+	@rejected {
+		path *.bak *.conf *.config *.dist *.inc *.ini *.log *.sh *.sql *.swp *.swo *~ */.*
+		not path /.well-known/*
+	}
+	handle @rejected {
+		respond 403
+	}
+
+	# Uploaded files must never run as PHP.
+	@storage_php path /storage/*.php
+	handle @storage_php {
+		respond 403
+	}
+
 	handle {
-		root * {$APP_BASE_DIR:/var/www/html}/public
+		root * {$CADDY_SERVER_ROOT:/var/www/html/public}
+		@compressible not path /.well-known/mercure
+		encode @compressible zstd br gzip
+		import mercure/{$MERCURE_ENABLED:false}.caddyfile
+		{$CADDY_SERVER_EXTRA_DIRECTIVES}
 		import caddyfile-server.d/*.caddyfile
 		import octane/server-{$LARAVEL_OCTANE:0}.caddyfile
 	}

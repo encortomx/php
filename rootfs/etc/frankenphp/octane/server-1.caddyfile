@@ -1,7 +1,8 @@
-encode zstd br gzip
-{$CADDY_SERVER_EXTRA_DIRECTIVES}
 php_server {
 	index frankenphp-worker.php
 	try_files {path} frankenphp-worker.php
 	resolve_root_symlink
+	# FrankenPHP takes REMOTE_ADDR from the TCP peer; trusted proxies only change {client_ip}.
+	env REMOTE_ADDR {client_ip}
+	{$CADDY_PHP_SERVER_OPTIONS}
 }

@@ -1,2 +1,5 @@
-encode zstd br gzip
-php_server
+php_server {
+	# FrankenPHP takes REMOTE_ADDR from the TCP peer; trusted proxies only change {client_ip}.
+	env REMOTE_ADDR {client_ip}
+	{$CADDY_PHP_SERVER_OPTIONS}
+}

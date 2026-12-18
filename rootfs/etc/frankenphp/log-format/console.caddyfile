@@ -1,0 +1,6 @@
+format filter {
+	wrap console
+	request>uri query {
+		replace authorization REDACTED
+	}
+}

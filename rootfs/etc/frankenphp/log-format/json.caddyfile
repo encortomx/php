@@ -1,0 +1,6 @@
+format filter {
+	wrap json
+	request>uri query {
+		replace authorization REDACTED
+	}
+}

@@ -1,13 +1,29 @@
 #!/bin/sh
-# Runs under tini as PID 1. Prepares the Laravel writable dirs, then starts the
-# container's command.
+# Runs under tini as PID 1. Applies the logging settings, prepares the Laravel
+# writable dirs, then starts the container's command.
 set -eu
 
 base="${APP_BASE_DIR:-/var/www/html}"
 
-# An empty volume over storage/ (a Kubernetes emptyDir) arrives without the
-# directories Laravel and Octane write to. dash has no mkdir and the image has no
-# coreutils, so curl --create-dirs builds each path while writing an empty file.
+if [ "${SHOW_WELCOME_MESSAGE:-true}" = true ] && [ -r /etc/image-info ]; then
+  read -r image_info < /etc/image-info
+  echo "encortomx/php: $image_info"
+fi
+
+# LOG_OUTPUT_LEVEL drives Caddy's level unless CADDY_SERVER_LOG_LEVEL is set, and
+# debug also shows PHP errors. Done through the environment: the rootfs may be read-only.
+case "${LOG_OUTPUT_LEVEL:-info}" in
+  debug) caddy_level=DEBUG
+         export PHP_DISPLAY_ERRORS=On PHP_DISPLAY_STARTUP_ERRORS=On PHP_ERROR_REPORTING=32767 ;;
+  info|notice) caddy_level=INFO ;;
+  warn|warning) caddy_level=WARN ;;
+  *) caddy_level=ERROR ;;
+esac
+export CADDY_SERVER_LOG_LEVEL="${CADDY_SERVER_LOG_LEVEL:-$caddy_level}"
+
+# An empty volume over storage/ (a Kubernetes emptyDir, a new Docker volume) arrives
+# without the directories Laravel and Octane write to. dash has no mkdir and the
+# image has no coreutils, so curl --create-dirs builds each path with an empty file.
 if [ -f "$base/artisan" ]; then
   for dir in storage/app/public storage/framework/cache/data storage/framework/sessions \
     storage/framework/testing storage/framework/views storage/logs bootstrap/cache; do

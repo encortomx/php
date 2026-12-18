@@ -1,0 +1,7 @@
+# Caddy picks the encoder (console on a terminal, JSON otherwise). Mercure tokens
+# in the query string never reach the log.
+format filter {
+	request>uri query {
+		replace authorization REDACTED
+	}
+}

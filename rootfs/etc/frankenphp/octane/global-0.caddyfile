@@ -1,1 +1,4 @@
 admin {$CADDY_ADMIN:off}
+frankenphp {
+	{$FRANKENPHP_CONFIG}
+}
