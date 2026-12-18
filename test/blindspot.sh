@@ -5,9 +5,10 @@
 # FIXTURE_BUILD overrides the build command, as in build-fixture.sh.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/lib.sh"
 runtime="${1:?usage: blindspot.sh RUNTIME BUILDER}"
 builder="${2:?usage: blindspot.sh RUNTIME BUILDER}"
-tag="php-blindspot:test"
+tag="$(fixture_tag php-blindspot:test)"
 
 # shellcheck disable=SC2086
 ${FIXTURE_BUILD:-docker build --load} -q --build-arg RUNTIME="$runtime" --build-arg BUILDER="$builder" \

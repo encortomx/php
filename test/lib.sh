@@ -66,3 +66,8 @@ run_container() {
 }
 
 stop_container() { [ -n "${1-}" ] && docker rm -f "$1" > /dev/null 2>&1; return 0; }
+
+# Tag for an image a test builds. In CI the images live in a local registry
+# (FIXTURE_REGISTRY=localhost:5000) because buildx builders cannot see the
+# Docker daemon's images; locally the plain name is used.
+fixture_tag() { echo "${FIXTURE_REGISTRY:+$FIXTURE_REGISTRY/}$1"; }

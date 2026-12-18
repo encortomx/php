@@ -29,7 +29,7 @@ docker run --rm --user 0 --entrypoint bash "$builder" -c '
   exit "$fails"
 ' && pass "set-app-id contract inside the builder" || fail "set-app-id contract inside the builder"
 
-tag="php-fixture:uid1001"
+tag="$(fixture_tag php-fixture:uid1001)"
 # shellcheck disable=SC2086
 if ${FIXTURE_BUILD:-docker build --load} -q -f "$here/fixture/Dockerfile.uid" \
      --build-arg BUILDER="$builder" --build-arg APP="$app" -t "$tag" "$here/fixture" > /dev/null 2>&1; then

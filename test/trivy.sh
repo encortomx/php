@@ -8,6 +8,7 @@ trivy_image="aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" > /dev/null || exit 2
 docker save "$image" -o "$work/image.tar" || exit 2
 docker run --rm -v "$work":/scan:Z "$trivy_image" image --quiet --input /scan/image.tar \
   --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format table
