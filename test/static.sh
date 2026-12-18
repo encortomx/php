@@ -11,7 +11,7 @@ runtime="${1:?usage: static.sh RUNTIME_IMAGE BUILDER_IMAGE}"
 builder="${2:?usage: static.sh RUNTIME_IMAGE BUILDER_IMAGE}"
 
 allowed_tool_packages="dash curl procps sleepenh tini"
-allowed_local_bin='^(frankenphp|php|entrypoint|healthcheck|healthcheck-[a-z]+)$'
+allowed_local_bin='^(frankenphp|php|entrypoint|healthcheck|healthcheck-[a-z]+|laravel-automations)$'
 forbidden="apt apt-get dpkg bash busybox ls cat"
 writable_ok='^(tmp|var/www/html/storage|var/www/html/bootstrap/cache|data|config)(/|$)'
 

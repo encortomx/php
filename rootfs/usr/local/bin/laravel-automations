@@ -1,0 +1,124 @@
+#!/bin/sh
+# Laravel automations (AUTORUN_*), with the behaviour of serversideup/php:
+# storage link, migrations that wait for each database, and caches. The
+# entrypoint runs this when AUTORUN_ENABLED=true; any failing step exits non-zero
+# so the container stops before its command starts.
+set -eu
+
+base="${APP_BASE_DIR:-/var/www/html}"
+artisan="$base/artisan"
+
+log() { echo "laravel-automations: $*"; }
+truthy() { case "$1" in true|1|on|yes) return 0 ;; *) return 1 ;; esac; }
+debug() { truthy "${AUTORUN_DEBUG:-false}" && echo "laravel-automations (debug): $*"; return 0; }
+run_artisan() { log "running: php artisan $*"; php "$artisan" "$@"; }
+print_file() { while IFS= read -r line; do echo "  $line"; done < "$1"; }
+
+if [ ! -f "$artisan" ] || [ ! -d "$base/vendor" ]; then
+  if truthy "${AUTORUN_LARAVEL_SKIP_IF_NOT_FOUND:-false}"; then
+    log "no Laravel app in $base (artisan and vendor/); skipping"
+    exit 0
+  fi
+  log "no Laravel app in $base: artisan and vendor/ are required (AUTORUN_LARAVEL_SKIP_IF_NOT_FOUND=true skips this)" >&2
+  exit 1
+fi
+
+for name in AUTORUN_LARAVEL_STORAGE_LINK AUTORUN_LARAVEL_MIGRATION AUTORUN_LARAVEL_MIGRATION_DATABASE \
+  AUTORUN_LARAVEL_MIGRATION_TIMEOUT AUTORUN_LARAVEL_MIGRATION_SKIP_DB_CHECK AUTORUN_LARAVEL_MIGRATION_ISOLATION \
+  AUTORUN_LARAVEL_MIGRATION_SEED AUTORUN_LARAVEL_MIGRATION_FORCE AUTORUN_LARAVEL_MIGRATION_MODE \
+  AUTORUN_LARAVEL_OPTIMIZE AUTORUN_LARAVEL_CONFIG_CACHE AUTORUN_LARAVEL_ROUTE_CACHE AUTORUN_LARAVEL_VIEW_CACHE \
+  AUTORUN_LARAVEL_EVENT_CACHE; do
+  eval "value=\${$name-<default>}"
+  debug "$name=$value"
+done
+
+# ---- storage link
+if truthy "${AUTORUN_LARAVEL_STORAGE_LINK:-true}"; then
+  if [ -e "$base/public/storage" ] || [ -L "$base/public/storage" ]; then
+    log "storage link: public/storage already exists"
+  else
+    log "storage link: creating public/storage"
+    run_artisan storage:link
+  fi
+fi
+
+# ---- migrations
+wait_for_database() { # CONNECTION DB_OPTION
+  timeout="${AUTORUN_LARAVEL_MIGRATION_TIMEOUT:-30}"
+  waited=0
+  log "Waiting for the $1 database (up to ${timeout}s)"
+  # shellcheck disable=SC2086
+  while ! php "$artisan" db:show $2 > /tmp/laravel-automations-db.log 2>&1; do
+    waited=$((waited + 1))
+    if [ "$waited" -ge "$timeout" ]; then
+      log "the $1 database did not answer within ${timeout}s:" >&2
+      print_file /tmp/laravel-automations-db.log >&2
+      exit 1
+    fi
+    if truthy "${AUTORUN_DEBUG:-false}"; then
+      debug "the $1 database is not ready (${waited}s):"
+      print_file /tmp/laravel-automations-db.log
+    fi
+    sleepenh 1 > /dev/null || true
+  done
+  log "the $1 database is ready"
+}
+
+migrate_connection() { # CONNECTION
+  db_option=""
+  [ "$1" = default ] || db_option="--database=$1"
+  truthy "${AUTORUN_LARAVEL_MIGRATION_SKIP_DB_CHECK:-false}" || wait_for_database "$1" "$db_option"
+
+  mode="${AUTORUN_LARAVEL_MIGRATION_MODE:-default}"
+  case "$mode" in
+    default) command=migrate ;;
+    fresh) command=migrate:fresh ;;
+    refresh) command=migrate:refresh ;;
+    *) log "AUTORUN_LARAVEL_MIGRATION_MODE must be default, fresh or refresh, not '$mode'" >&2; exit 1 ;;
+  esac
+  flags=""
+  truthy "${AUTORUN_LARAVEL_MIGRATION_FORCE:-true}" && flags="$flags --force"
+  truthy "${AUTORUN_LARAVEL_MIGRATION_SEED:-false}" && flags="$flags --seed"
+  # --isolated takes a cache lock that needs the migrations table: not on a first deploy.
+  # shellcheck disable=SC2086
+  if truthy "${AUTORUN_LARAVEL_MIGRATION_ISOLATION:-false}" && [ "$mode" = default ] \
+    && php "$artisan" migrate:status $db_option > /dev/null 2>&1; then
+    flags="$flags --isolated"
+  fi
+  # shellcheck disable=SC2086
+  run_artisan $command $db_option $flags
+}
+
+if truthy "${AUTORUN_LARAVEL_MIGRATION:-true}"; then
+  run_artisan config:clear
+  connections="${AUTORUN_LARAVEL_MIGRATION_DATABASE:-}"
+  [ -n "$connections" ] || connections=default
+  old_ifs="$IFS"
+  IFS=,
+  for connection in $connections; do
+    IFS="$old_ifs"
+    migrate_connection "$connection"
+  done
+  IFS="$old_ifs"
+fi
+
+# ---- caches
+except=""
+for pair in config:CONFIG routes:ROUTE views:VIEW events:EVENT; do
+  key="${pair%%:*}"
+  eval "enabled=\${AUTORUN_LARAVEL_${pair##*:}_CACHE:-true}"
+  truthy "$enabled" || except="${except:+$except,}$key"
+done
+if truthy "${AUTORUN_LARAVEL_OPTIMIZE:-true}"; then
+  if [ -z "$except" ]; then
+    run_artisan optimize
+  else
+    run_artisan optimize --except="$except"
+  fi
+else
+  truthy "${AUTORUN_LARAVEL_CONFIG_CACHE:-true}" && run_artisan config:cache
+  truthy "${AUTORUN_LARAVEL_ROUTE_CACHE:-true}" && run_artisan route:cache
+  truthy "${AUTORUN_LARAVEL_VIEW_CACHE:-true}" && run_artisan view:cache
+  truthy "${AUTORUN_LARAVEL_EVENT_CACHE:-true}" && run_artisan event:cache
+fi
+log "done"

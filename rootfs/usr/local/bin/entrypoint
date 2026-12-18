@@ -61,4 +61,8 @@ if [ -f "$base/artisan" ]; then
   done
 fi
 
+if [ "${AUTORUN_ENABLED:-false}" = true ] && [ "${DISABLE_DEFAULT_CONFIG:-false}" != true ]; then
+  laravel-automations
+fi
+
 exec "$@"
