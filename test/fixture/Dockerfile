@@ -1,0 +1,25 @@
+# A generic Laravel app with Octane, built on top of the image under test.
+ARG RUNTIME
+ARG BUILDER=composer:2
+
+FROM ${BUILDER} AS app
+WORKDIR /app
+ARG LARAVEL_VERSION=^13.0
+RUN composer create-project --no-interaction --no-progress --prefer-dist --no-scripts --ignore-platform-reqs \
+      laravel/laravel:${LARAVEL_VERSION} . \
+ && composer require --no-interaction --no-progress --update-no-dev --ignore-platform-reqs laravel/octane:^2 \
+ && composer install --no-dev --no-interaction --no-progress --optimize-autoloader --ignore-platform-reqs \
+ && cp vendor/laravel/octane/src/Commands/stubs/frankenphp-worker.php public/frankenphp-worker.php \
+ && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+COPY overlay/ /app/
+
+FROM ${RUNTIME}
+COPY --from=app --chown=0:0 /app /var/www/html
+ENV APP_ENV=production \
+    APP_DEBUG=false \
+    LOG_CHANNEL=stderr \
+    SESSION_DRIVER=array \
+    CACHE_STORE=array \
+    QUEUE_CONNECTION=sync \
+    DB_CONNECTION=sqlite \
+    DB_DATABASE=/tmp/database.sqlite
