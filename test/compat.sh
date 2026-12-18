@@ -49,15 +49,43 @@ done < "$work/rows"
 for name in APP_BASE_DIR GODEBUG XDG_CONFIG_HOME XDG_DATA_HOME COMPOSER_ALLOW_SUPERUSER COMPOSER_HOME COMPOSER_MAX_PARALLEL_HTTP; do note "$name"; done
 pass "image defaults compared with the matrix"
 
+# --- helpers to run the app
+key="base64:$(head -c 32 /dev/urandom | base64)"
+tm="rw,mode=1777"
+start() { # ENV/DOCKER ARGS... [-- COMMAND...] -> container id
+  local args=() cid
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
+  [ "${1-}" = -- ] && shift
+  cid="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --tmpfs "/tmp:$tm" --tmpfs "/var/www/html/storage:$tm" --tmpfs "/var/www/html/bootstrap/cache:$tm" \
+    --tmpfs "/data:$tm" --tmpfs "/config:$tm" -e APP_KEY="$key" -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
+    "${args[@]}" "$app" "$@")"
+  containers+=("$cid")
+  echo "$cid"
+}
+port_of() { docker port "$1" "${2:-8080}/tcp" | head -n1 | sed 's/.*://'; }
+wait_up() { # CID [PORT] [PATH]
+  local port; port="$(port_of "$1" "${2:-8080}")"
+  for _ in $(seq 1 60); do
+    [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$port${3:-/up}")" = 200 ] && return 0
+    sleep 1
+  done
+  return 1
+}
+headers() { curl -s -m 5 -D - -o /dev/null "$@"; }
+code() { curl -s -m 5 -o /dev/null -w '%{http_code}' "$@"; }
+
 # --- PHP settings: defaults, then overrides, read back through ini_get()
 awk -F'|' '$1 ~ /^PHP_/ && $5 != "" { print $1 "|" $5 "|" $2 }' "$work/rows" > "$work/php"
-php_read() { # IMAGE ENV_ARGS... -> key=value lines
-  local image="$1"; shift
-  docker run --rm --entrypoint php "$@" "$image" -r '
-    foreach (array_slice($argv, 1) as $k) { echo $k, "=", var_export(ini_get($k), true), "\n"; }
-  ' -- $(cut -d'|' -f2 "$work/php")
+php_read() { # ENV_ARGS... -> key=value lines, read through the web server
+  local cid keys
+  keys="$(cut -d'|' -f2 "$work/php" | paste -sd, -)"
+  cid="$(start "$@")"
+  wait_up "$cid" || { docker logs --tail 20 "$cid" >&2; return 1; }
+  curl -s -m 10 "http://127.0.0.1:$(port_of "$cid")/ini?keys=$keys" \
+    | python3 -c 'import json, sys; [print(f"{k}={v!r}") for k, v in json.load(sys.stdin).items()]'
 }
-php_read "$app" > "$work/php-defaults" || fail "cannot read PHP defaults"
+php_read > "$work/php-defaults" || fail "cannot read PHP defaults"
 python3 - "$work/php" "$work/php-defaults" > "$work/php-default-report" <<'PY'
 import sys
 def norm(v):
@@ -84,12 +112,12 @@ overrides=(
   -e PHP_OPCACHE_MAX_ACCELERATED_FILES=10007 -e PHP_OPCACHE_MEMORY_CONSUMPTION=128
   -e PHP_OPCACHE_PRELOAD=/var/www/html/vendor/autoload.php -e PHP_OPCACHE_PRELOAD_USER=www-data
   -e PHP_OPCACHE_REVALIDATE_FREQ=9 -e PHP_OPCACHE_SAVE_COMMENTS=0 -e PHP_OPCACHE_VALIDATE_TIMESTAMPS=1
-  -e PHP_OPEN_BASEDIR=/var/www/html:/tmp:/usr/local -e PHP_POST_MAX_SIZE=77M -e PHP_REALPATH_CACHE_SIZE=8M
+  -e PHP_OPEN_BASEDIR=/var/www/html:/tmp:/usr/local:/etc/frankenphp -e PHP_POST_MAX_SIZE=77M -e PHP_REALPATH_CACHE_SIZE=8M
   -e PHP_REALPATH_CACHE_TTL=66 -e PHP_SESSION_COOKIE_HTTPONLY=Off -e PHP_SESSION_COOKIE_SECURE=1
   -e PHP_SESSION_UPLOAD_PROGRESS_ENABLED=1 -e PHP_UPLOAD_MAX_FILE_SIZE=55M -e PHP_ZEND_DETECT_UNICODE=1
   -e PHP_ZEND_MULTIBYTE=On
 )
-php_read "$app" "${overrides[@]}" > "$work/php-overrides" || fail "cannot read PHP overrides"
+php_read "${overrides[@]}" > "$work/php-overrides" || fail "cannot read PHP overrides"
 printf '%s\n' "${overrides[@]}" | grep -v '^-e$' | sed 's/^/E /' > "$work/php-override-values"
 python3 - "$work/php" "$work/php-overrides" "$work/php-override-values" > "$work/php-override-report" <<'PY'
 import sys
@@ -118,31 +146,6 @@ while read -r _ var; do
 done < <(grep '^OK ' "$work/php-default-report")
 pass "PHP settings checked through ini_get()"
 
-# --- web server behaviour on the app
-key="base64:$(head -c 32 /dev/urandom | base64)"
-tm="rw,mode=1777"
-start() { # ENV/DOCKER ARGS... [-- COMMAND...] -> container id
-  local args=() cid
-  while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
-  [ "${1-}" = -- ] && shift
-  cid="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
-    --tmpfs "/tmp:$tm" --tmpfs "/var/www/html/storage:$tm" --tmpfs "/var/www/html/bootstrap/cache:$tm" \
-    --tmpfs "/data:$tm" --tmpfs "/config:$tm" -e APP_KEY="$key" -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
-    "${args[@]}" "$app" "$@")"
-  containers+=("$cid")
-  echo "$cid"
-}
-port_of() { docker port "$1" "${2:-8080}/tcp" | head -n1 | sed 's/.*://'; }
-wait_up() { # CID [PORT] [PATH]
-  local port; port="$(port_of "$1" "${2:-8080}")"
-  for _ in $(seq 1 60); do
-    [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$port${3:-/up}")" = 200 ] && return 0
-    sleep 1
-  done
-  return 1
-}
-headers() { curl -s -m 5 -D - -o /dev/null "$@"; }
-code() { curl -s -m 5 -o /dev/null -w '%{http_code}' "$@"; }
 
 web="$(start -e SHOW_WELCOME_MESSAGE=true)"
 if wait_up "$web"; then
@@ -157,13 +160,14 @@ if wait_up "$web"; then
   done
   [ "$(code "http://127.0.0.1:$p/.well-known/missing")" = 403 ] && fail "/.well-known/ is refused"
   pass "sensitive paths refused, /.well-known/ allowed"
-  docker logs "$web" 2>&1 | grep -q 'encortomx/php' && { pass "welcome banner shown"; note SHOW_WELCOME_MESSAGE; } || fail "no welcome banner with SHOW_WELCOME_MESSAGE=true"
+  logs="$(docker logs "$web" 2>&1)"
+  grep -q 'encortomx/php' <<< "$logs" && { pass "welcome banner shown"; note SHOW_WELCOME_MESSAGE; } || fail "no welcome banner with SHOW_WELCOME_MESSAGE=true"
 else
   fail "the app did not start"
 fi
 
 quiet="$(start -e SHOW_WELCOME_MESSAGE=false)"
-wait_up "$quiet" && ! docker logs "$quiet" 2>&1 | grep -q 'encortomx/php' && pass "no banner with SHOW_WELCOME_MESSAGE=false" || fail "banner shown with SHOW_WELCOME_MESSAGE=false"
+wait_up "$quiet" && ! grep -q 'encortomx/php' <<< "$(docker logs "$quiet" 2>&1)" && pass "no banner with SHOW_WELCOME_MESSAGE=false" || fail "banner shown with SHOW_WELCOME_MESSAGE=false"
 
 remote_addr() { curl -s -m 5 -H 'X-Forwarded-For: 203.0.113.7' "http://127.0.0.1:$(port_of "$1")/whoami" | python3 -c 'import json,sys; print(json.load(sys.stdin)["remote_addr"])'; }
 for tp in cloudflare local; do
@@ -186,20 +190,23 @@ else fail "the app did not start with CADDY_SERVER_ROOT"; fi
 
 c="$(start -e LOG_OUTPUT_LEVEL=debug)"
 if wait_up "$c"; then
-  [ "$(docker exec "$c" php -r 'echo (int) filter_var(ini_get("display_errors"), FILTER_VALIDATE_BOOLEAN);')" = 1 ] \
+  curl -s -m 5 "http://127.0.0.1:$(port_of "$c")/ini?keys=display_errors" | grep -qE '"display_errors":"(1|On|on)"' \
     && pass "LOG_OUTPUT_LEVEL=debug shows PHP errors" && note LOG_OUTPUT_LEVEL || fail "LOG_OUTPUT_LEVEL=debug does not change PHP"
 fi
-c="$(start -e CADDY_SERVER_LOG_LEVEL=INFO -e CADDY_LOG_FORMAT=json)"
-if wait_up "$c"; then
-  curl -s -o /dev/null "http://127.0.0.1:$(port_of "$c")/robots.txt"; sleep 1
-  docker logs "$c" 2>&1 | grep '"uri":"/robots.txt"' | head -n1 | python3 -c 'import json,sys; json.loads(sys.stdin.read())' 2>/dev/null \
+# Octane sets its own CADDY_SERVER_LOG_LEVEL (from --log-level), so the logging
+# variables are checked with FrankenPHP serving the app directly.
+c="$(start -e CADDY_SERVER_LOG_LEVEL=INFO -e CADDY_LOG_FORMAT=json -- frankenphp run --config /etc/frankenphp/Caddyfile)"
+if wait_up "$c" 8080 /robots.txt; then
+  curl -s -o /dev/null "http://127.0.0.1:$(port_of "$c")/robots.txt?compat=json"; sleep 1
+  line="$(grep -F 'compat=json' <<< "$(docker logs "$c" 2>&1)" | head -n1)"
+  python3 -c 'import json, sys; json.loads(sys.argv[1])' "$line" 2>/dev/null \
     && pass "CADDY_SERVER_LOG_LEVEL=INFO logs requests as JSON (CADDY_LOG_FORMAT)" && note CADDY_SERVER_LOG_LEVEL && note CADDY_LOG_FORMAT \
     || fail "no JSON access log with CADDY_SERVER_LOG_LEVEL=INFO and CADDY_LOG_FORMAT=json"
 fi
-c="$(start -e CADDY_SERVER_LOG_LEVEL=INFO -e CADDY_LOG_OUTPUT=discard)"
-if wait_up "$c"; then
-  curl -s -o /dev/null "http://127.0.0.1:$(port_of "$c")/robots.txt"; sleep 1
-  docker logs "$c" 2>&1 | grep -q '/robots.txt' && fail "CADDY_LOG_OUTPUT=discard still logs" || { pass "CADDY_LOG_OUTPUT routes the log"; note CADDY_LOG_OUTPUT; }
+c="$(start -e CADDY_SERVER_LOG_LEVEL=INFO -e CADDY_LOG_OUTPUT=discard -- frankenphp run --config /etc/frankenphp/Caddyfile)"
+if wait_up "$c" 8080 /robots.txt; then
+  curl -s -o /dev/null "http://127.0.0.1:$(port_of "$c")/robots.txt?compat=discard"; sleep 1
+  grep -qF 'compat=discard' <<< "$(docker logs "$c" 2>&1)" && fail "CADDY_LOG_OUTPUT=discard still logs" || { pass "CADDY_LOG_OUTPUT routes the log"; note CADDY_LOG_OUTPUT; }
 fi
 
 snippet="$work/snippet.caddyfile"
@@ -225,14 +232,15 @@ wait_up "$c" 8080 /whoami && docker exec "$c" curl -s -m 3 http://localhost:2019
 c="$(start -e CADDY_HTTP_SERVER_ADDRESS=http://localhost "${plain[@]}")"
 if wait_up "$c" 8080 /healthcheck; then :; fi
 p="$(port_of "$c")"
-[ "$(code -H 'Host: localhost' "http://127.0.0.1:$p/robots.txt")" = 200 ] && [ "$(code -H 'Host: example.test' "http://127.0.0.1:$p/robots.txt")" != 200 ] \
+# Caddy answers an unknown host with an empty 200, so compare the bodies.
+[ -n "$(curl -s -m 5 -H 'Host: localhost' "http://127.0.0.1:$p/robots.txt")" ] && [ -z "$(curl -s -m 5 -H 'Host: example.test' "http://127.0.0.1:$p/robots.txt")" ] \
   && pass "CADDY_HTTP_SERVER_ADDRESS limits the site address" && note CADDY_HTTP_SERVER_ADDRESS || fail "CADDY_HTTP_SERVER_ADDRESS ignored"
 
 c="$(start -e MERCURE_ENABLED=true -e MERCURE_PUBLISHER_JWT_KEY=compat-publisher-key-at-least-256-bits-long!! \
   -e MERCURE_SUBSCRIBER_JWT_KEY=compat-subscriber-key-at-least-256-bits-long! -e MERCURE_PUBLISHER_JWT_ALG=HS256 \
   -e MERCURE_SUBSCRIBER_JWT_ALG=HS256 -e 'MERCURE_EXTRA_DIRECTIVES=anonymous' -e MERCURE_TRUSTED_ISSUERS=https://localhost)"
 if wait_up "$c"; then
-  [ "$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$(port_of "$c")/.well-known/mercure?topic=compat")" = 200 ] \
+  [ "$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$(port_of "$c")/.well-known/mercure?match=https://example.test/compat")" = 200 ] \
     && { pass "Mercure hub with MERCURE_* settings"; for v in MERCURE_ENABLED MERCURE_PUBLISHER_JWT_KEY MERCURE_SUBSCRIBER_JWT_KEY MERCURE_PUBLISHER_JWT_ALG MERCURE_SUBSCRIBER_JWT_ALG MERCURE_EXTRA_DIRECTIVES MERCURE_TRUSTED_ISSUERS; do note "$v"; done; } \
     || fail "Mercure hub does not answer with MERCURE_ENABLED=true"
 fi

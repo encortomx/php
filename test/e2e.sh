@@ -2,6 +2,12 @@
 # Boots the test app as Kubernetes runs it (read-only rootfs, no capabilities,
 # no-new-privileges, tmpfs where it writes) and checks Octane, the health check,
 # Concurrency, the scheduler and that tini reaps background processes.
+# Booting Octane also exercises the variables it sets for FrankenPHP: LARAVEL_OCTANE,
+# CADDY_SERVER_ADMIN_HOST, CADDY_SERVER_ADMIN_PORT, CADDY_SERVER_WORKER_DIRECTIVE and
+# CADDY_SERVER_WATCH_DIRECTIVES (see docs/compat.md).
+# Booting Octane also exercises the variables it sets for FrankenPHP: LARAVEL_OCTANE,
+# CADDY_SERVER_ADMIN_HOST, CADDY_SERVER_ADMIN_PORT, CADDY_SERVER_WORKER_DIRECTIVE and
+# CADDY_SERVER_WATCH_DIRECTIVES (see docs/compat.md).
 # Usage: e2e.sh APP_IMAGE
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

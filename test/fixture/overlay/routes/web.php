@@ -23,3 +23,15 @@ Route::get('/whoami', fn () => response()->json([
     'remote_addr' => $_SERVER['REMOTE_ADDR'] ?? null,
     'compat_var' => $_SERVER['COMPAT_VAR'] ?? null,
 ]));
+
+// The configured value of each setting, read through the web server: the CLI forces
+// some (max_execution_time), and Laravel and Octane change others at runtime.
+Route::get('/ini', function () {
+    $all = ini_get_all(null, true);
+
+    return response()->json(
+        collect(explode(',', (string) request('keys')))
+            ->filter()
+            ->mapWithKeys(fn (string $key) => [$key => $all[$key]['global_value'] ?? null])
+    );
+});
