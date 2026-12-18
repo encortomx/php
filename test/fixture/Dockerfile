@@ -7,7 +7,8 @@ WORKDIR /app
 ARG LARAVEL_VERSION=^13.0
 RUN composer create-project --no-interaction --no-progress --prefer-dist --no-scripts --ignore-platform-reqs \
       laravel/laravel:${LARAVEL_VERSION} . \
- && composer require --no-interaction --no-progress --update-no-dev --ignore-platform-reqs laravel/octane:^2 \
+ && composer require --no-interaction --no-progress --update-no-dev --ignore-platform-reqs \
+      laravel/octane:^2 laravel/horizon:^5 laravel/reverb:^1 laravel/nightwatch:^1 \
  && composer install --no-dev --no-interaction --no-progress --optimize-autoloader --ignore-platform-reqs \
  && cp vendor/laravel/octane/src/Commands/stubs/frankenphp-worker.php public/frankenphp-worker.php \
  && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
