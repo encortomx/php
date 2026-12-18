@@ -6,6 +6,10 @@ ARG FRANKENPHP_IMAGE
 FROM ${FRANKENPHP_IMAGE} AS builder
 # A new day reruns the upgrade instead of reusing yesterday's packages.
 ARG BUILD_DATE=unset
+# Identifies one build; the builder and the runtime of a build carry the same id.
+ARG BUILD_ID
+RUN test -n "$BUILD_ID" || { echo "BUILD_ID is required" >&2; exit 1; }; \
+    printf '%s\n' "$BUILD_ID" > /etc/image-build-id
 RUN apt-get update \
  && apt-get -y upgrade \
  && apt-get install -y --no-install-recommends \
@@ -40,6 +44,7 @@ RUN set -eu; \
     cp -a /etc/ld.so.conf /etc/ld.so.conf.d /out/etc/; \
     ldconfig -r /out; \
     cp -L /etc/ssl/certs/ca-certificates.crt /out/etc/ssl/certs/; \
+    cp /etc/image-build-id /out/etc/image-build-id; \
     cp /usr/share/licenses/this-image /usr/share/licenses/php /usr/share/licenses/frankenphp /out/usr/share/licenses/; \
     cp -a /rootfs-static/. /out/; \
     find /out/etc/frankenphp -name .keep -delete; \

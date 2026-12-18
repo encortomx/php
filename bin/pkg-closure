@@ -3,17 +3,22 @@
 # whole and with its dpkg metadata, so a scanner can see each one, plus the
 # /usr/local files (PHP, FrankenPHP) that belong to the image itself.
 #
-# Usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] [--pkg PKG[,PKG...]] --out DIR ELF...
+# Usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] [--pkg PKG[,PKG...]]
+#                    [--runtime-build-id FILE] --out DIR ELF...
 # --pkg adds packages that carry no ELF, such as tzdata or ca-certificates.
+# --runtime-build-id refuses to run unless the runtime comes from the same build
+# as this builder, so their package versions match.
 # Exit codes: 0 done, 2 bad usage, 3 a library has no Debian package,
-#             4 a package in --base has another version.
+#             4 a package in --base has another version,
+#             5 the runtime and this builder come from different builds.
 set -euo pipefail
 
-usage() { echo "usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] [--pkg PKG[,PKG...]] --out DIR ELF..." >&2; exit 2; }
+usage() { echo "usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] [--pkg PKG[,PKG...]] [--runtime-build-id FILE] --out DIR ELF..." >&2; exit 2; }
 
 base=""
 keep_bin=""
 extra_pkgs=""
+runtime_build_id=""
 out=""
 elfs=()
 while [ $# -gt 0 ]; do
@@ -21,6 +26,7 @@ while [ $# -gt 0 ]; do
     --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
     --keep-bin) [ $# -ge 2 ] || usage; keep_bin=",$2,"; shift 2 ;;
     --pkg) [ $# -ge 2 ] || usage; extra_pkgs="$2"; shift 2 ;;
+    --runtime-build-id) [ $# -ge 2 ] || usage; runtime_build_id="$2"; shift 2 ;;
     --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
     -*) usage ;;
     *) elfs+=("$1"); shift ;;
@@ -28,6 +34,13 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$out" ] && [ "${#elfs[@]}" -gt 0 ] || usage
 [ ! -e "$out" ] || { echo "pkg-closure: $out already exists" >&2; exit 2; }
+
+if [ -n "$runtime_build_id" ]; then
+  if [ ! -r "$runtime_build_id" ] || [ ! -r /etc/image-build-id ] || ! cmp -s "$runtime_build_id" /etc/image-build-id; then
+    echo "pkg-closure: the runtime and this builder come from different builds; use the tags of one build" >&2
+    exit 5
+  fi
+fi
 
 owner_of() { dpkg -S "$1" 2>/dev/null | grep -v '^diversion' | head -n1 | cut -d: -f1 || true; }
 
