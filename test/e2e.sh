@@ -44,6 +44,17 @@ fi
 code="$(get /healthcheck)"
 if [ "$code" = 200 ] && [ "$(cat "$work/body")" = OK ]; then pass "/healthcheck answers OK"; else fail "/healthcheck answered $code"; fi
 
+if curl -s -m 10 -D - -o /dev/null "http://127.0.0.1:${port}/up" | grep -qi '^x-powered-by:'; then
+  fail "responses carry X-Powered-By (expose_php is on)"
+else
+  pass "no X-Powered-By header"
+fi
+if docker exec "$cid" php -r 'exit(filter_var(ini_get("display_errors"), FILTER_VALIDATE_BOOLEAN) || filter_var(ini_get("display_startup_errors"), FILTER_VALIDATE_BOOLEAN) || !filter_var(ini_get("log_errors"), FILTER_VALIDATE_BOOLEAN) ? 1 : 0);'; then
+  pass "production error settings (display off, log on)"
+else
+  fail "PHP shows errors to clients or does not log them"
+fi
+
 code="$(get /concurrency)"
 if [ "$code" = 200 ] && [ "$(tr -d ' \n' < "$work/body")" = '{"a":1,"b":2}' ]; then
   pass "Concurrency::run returns both results"

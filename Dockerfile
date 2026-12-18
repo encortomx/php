@@ -57,7 +57,11 @@ ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     CADDY_HTTP_PORT=8080 \
     CADDY_HTTPS_PORT=8443 \
     XDG_CONFIG_HOME=/config \
-    XDG_DATA_HOME=/data
+    XDG_DATA_HOME=/data \
+    PHP_DISPLAY_ERRORS=Off \
+    PHP_DISPLAY_STARTUP_ERRORS=Off \
+    PHP_ERROR_LOG=/dev/stderr \
+    PHP_ERROR_REPORTING=22527
 WORKDIR /var/www/html
 USER www-data
 EXPOSE 8080 8443
