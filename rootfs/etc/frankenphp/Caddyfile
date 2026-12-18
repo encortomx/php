@@ -10,6 +10,9 @@
 		level {$CADDY_SERVER_LOG_LEVEL:INFO}
 	}
 	import trusted-proxy/{$TRUSTED_PROXY:cloudflare}.caddyfile
+	import auto-https/{$CADDY_AUTO_HTTPS:off}.caddyfile
+	import acme-profile/{$CADDY_ACME_PROFILE:off}.caddyfile
+	import ssl-sni/{$SSL_TLS_SOURCE:internal}.caddyfile
 	import caddyfile-global.d/*.caddyfile
 }
 
@@ -17,7 +20,8 @@
 
 import caddyfile.d/*.caddyfile
 
-{$CADDY_HTTP_SERVER_ADDRESS:http://}:{$CADDY_HTTP_PORT:8080} {
+# The site, shared by the HTTP and HTTPS listeners.
+(app) {
 	log {
 		output {$CADDY_LOG_OUTPUT:stderr}
 		import log-format/{$CADDY_LOG_FORMAT:auto}.caddyfile
@@ -64,3 +68,11 @@ import caddyfile.d/*.caddyfile
 		import octane/server-{$LARAVEL_OCTANE:0}.caddyfile
 	}
 }
+
+# SSL_MODE decides what each port does: off serves HTTP, mixed serves both, full
+# redirects HTTP to HTTPS.
+{$CADDY_HTTP_SERVER_ADDRESS:http://}:{$CADDY_HTTP_PORT:8080} {
+	import ssl-mode/http-{$SSL_MODE:off}.caddyfile
+}
+
+import ssl-mode/https-{$SSL_MODE:off}.caddyfile

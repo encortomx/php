@@ -1,0 +1,13 @@
+#!/bin/sh
+# Docker HEALTHCHECK: asks Caddy for HEALTHCHECK_PATH. With SSL_MODE=full, HTTP only
+# redirects (to port 443, which the container does not listen on), so the check
+# goes to the container's HTTPS port instead. Certificates are not verified: the
+# check runs against localhost.
+set -u
+path="${HEALTHCHECK_PATH:-/healthcheck}"
+if [ "${SSL_MODE:-off}" = full ]; then
+  url="https://localhost:${CADDY_HTTPS_PORT:-8443}$path"
+else
+  url="http://localhost:${CADDY_HTTP_PORT:-8080}$path"
+fi
+exec curl -fsSk -o /dev/null -m 3 "$url"

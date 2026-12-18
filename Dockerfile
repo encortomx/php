@@ -131,8 +131,19 @@ ENV CADDY_ADMIN=off \
     PHP_ZEND_MULTIBYTE=Off \
     SHOW_WELCOME_MESSAGE=true \
     TRUSTED_PROXY=cloudflare
+# SSL and health check defaults (docs/compat.md, covered by test/ssl.sh).
+ENV SSL_MODE=off \
+    SSL_CERTIFICATE_FILE=/etc/ssl/private/self-signed-web.crt \
+    SSL_PRIVATE_KEY_FILE=/etc/ssl/private/self-signed-web.key \
+    HEALTHCHECK_PATH=/healthcheck \
+    HEALTHCHECK_SSL_CERTIFICATE_FILE=/etc/ssl/healthcheck/localhost.crt \
+    HEALTHCHECK_SSL_PRIVATE_KEY_FILE=/etc/ssl/healthcheck/localhost.key \
+    CADDY_AUTO_HTTPS=off \
+    CADDY_ACME_PROFILE=off \
+    CADDY_HTTPS_SERVER_ADDRESS=https://
 WORKDIR /var/www/html
 USER www-data
 EXPOSE 8080 8443
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --start-interval=3s --retries=3 CMD ["healthcheck"]
 ENTRYPOINT ["tini", "--", "entrypoint"]
 CMD ["php", "artisan", "octane:start", "--server=frankenphp", "--host=0.0.0.0", "--port=8080", "--caddyfile=/etc/frankenphp/Caddyfile", "--admin-port=2019"]

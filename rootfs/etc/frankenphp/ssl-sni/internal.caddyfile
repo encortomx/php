@@ -1,0 +1,4 @@
+# Self-signed: requests without a known name (an IP, another host) get the
+# localhost certificate, without on-demand issuance.
+default_sni localhost
+fallback_sni localhost

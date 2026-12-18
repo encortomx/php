@@ -1,0 +1,11 @@
+{$CADDY_HTTPS_SERVER_ADDRESS:https://}:{$CADDY_HTTPS_PORT:8443} {
+	import ../tls/{$SSL_TLS_SOURCE:internal}.caddyfile
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	import app
+}
+
+# localhost keeps its own certificate so the health check always has one.
+https://localhost:{$CADDY_HTTPS_PORT:8443} {
+	import ../tls/healthcheck-{$HEALTHCHECK_TLS_SOURCE:internal}.caddyfile
+	import app
+}

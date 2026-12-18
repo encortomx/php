@@ -21,6 +21,34 @@ case "${LOG_OUTPUT_LEVEL:-info}" in
 esac
 export CADDY_SERVER_LOG_LEVEL="${CADDY_SERVER_LOG_LEVEL:-$caddy_level}"
 
+# SSL_MODE picks where the HTTPS certificate comes from: Let's Encrypt when
+# CADDY_AUTO_HTTPS=on, the two files when both exist, a self-signed one from
+# Caddy's internal CA when neither does. One file without the other is an error.
+case "${SSL_MODE:-off}" in
+  off) ;;
+  mixed|full)
+    cert="${SSL_CERTIFICATE_FILE:-/etc/ssl/private/self-signed-web.crt}"
+    key="${SSL_PRIVATE_KEY_FILE:-/etc/ssl/private/self-signed-web.key}"
+    if [ "${CADDY_AUTO_HTTPS:-off}" = on ]; then
+      SSL_TLS_SOURCE=acme
+    elif [ -f "$cert" ] && [ -f "$key" ]; then
+      SSL_TLS_SOURCE=files
+    elif [ ! -e "$cert" ] && [ ! -e "$key" ]; then
+      SSL_TLS_SOURCE=internal
+    else
+      echo "entrypoint: SSL_MODE=$SSL_MODE needs both SSL_CERTIFICATE_FILE ($cert) and SSL_PRIVATE_KEY_FILE ($key), or neither for a self-signed certificate" >&2
+      exit 1
+    fi
+    if [ -f "${HEALTHCHECK_SSL_CERTIFICATE_FILE:-/etc/ssl/healthcheck/localhost.crt}" ] \
+      && [ -f "${HEALTHCHECK_SSL_PRIVATE_KEY_FILE:-/etc/ssl/healthcheck/localhost.key}" ]; then
+      HEALTHCHECK_TLS_SOURCE=files
+    else
+      HEALTHCHECK_TLS_SOURCE=internal
+    fi
+    export SSL_TLS_SOURCE HEALTHCHECK_TLS_SOURCE ;;
+  *) echo "entrypoint: SSL_MODE must be off, mixed or full, not '$SSL_MODE'" >&2; exit 1 ;;
+esac
+
 # An empty volume over storage/ (a Kubernetes emptyDir, a new Docker volume) arrives
 # without the directories Laravel and Octane write to. dash has no mkdir and the
 # image has no coreutils, so curl --create-dirs builds each path with an empty file.

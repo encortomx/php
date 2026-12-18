@@ -1,0 +1,1 @@
+# CADDY_AUTO_HTTPS=on: Caddy obtains certificates and redirects HTTP to HTTPS.

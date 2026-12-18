@@ -1,0 +1,3 @@
+# CADDY_AUTO_HTTPS=off: no ACME and no automatic redirects. Explicit tls
+# directives (internal or files) still get their certificates managed.
+auto_https disable_redirects
