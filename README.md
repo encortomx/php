@@ -112,8 +112,8 @@ services:
     volumes:
       - storage:/var/www/html/storage
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_started
 
@@ -137,10 +137,8 @@ services:
     healthcheck:
       test: ["CMD", "healthcheck-queue"]
     depends_on:
-      postgres:
+      app:
         condition: service_healthy
-      redis:
-        condition: service_started
 
   scheduler:
     image: registry.example.com/my-app:1.0.0
@@ -151,7 +149,7 @@ services:
     healthcheck:
       test: ["CMD", "healthcheck-schedule"]
     depends_on:
-      postgres:
+      app:
         condition: service_healthy
 
   redis:
@@ -182,9 +180,12 @@ export APP_KEY="base64:$(head -c 32 /dev/urandom | base64)" DB_PASSWORD="$(head 
 docker compose up -d
 ```
 
-A named volume on `storage` starts with the image's directories and owners. If you
-bind-mount a host directory instead, make it writable by uid 33 (or by the uid you
-choose with `set-app-id`).
+A named volume on `storage` starts with the image's directories and owners. Docker
+copies them in when the first container mounts the empty volume, and two containers
+doing it at once can fail with `file exists`; that is why `queue` and `scheduler`
+wait for `app`, and `app` waits for the migrations. If you bind-mount a host
+directory instead, make it writable by uid 33 (or by the uid you choose with
+`set-app-id`).
 
 ## Kubernetes and k3s
 
