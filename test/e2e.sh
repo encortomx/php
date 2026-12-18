@@ -55,6 +55,12 @@ else
   fail "PHP shows errors to clients or does not log them"
 fi
 
+if docker exec "$cid" php -r '$f = openssl_get_cert_locations()["default_cert_file"]; exit(is_file($f) && filesize($f) > 0 ? 0 : 1);'; then
+  pass "PHP's OpenSSL finds the CA bundle (TLS from streams works)"
+else
+  fail "PHP's OpenSSL default CA file is missing: TLS from PHP streams fails"
+fi
+
 code="$(get /concurrency)"
 if [ "$code" = 200 ] && [ "$(tr -d ' \n' < "$work/body")" = '{"a":1,"b":2}' ]; then
   pass "Concurrency::run returns both results"

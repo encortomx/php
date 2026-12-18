@@ -34,7 +34,7 @@ COPY licenses/frankenphp /usr/share/licenses/frankenphp
 RUN set -eu; \
     pkg-closure \
       --keep-bin dash,curl,procps,sleepenh,tini \
-      --pkg base-files,netbase,tzdata,ca-certificates,media-types \
+      --pkg base-files,netbase,tzdata,ca-certificates,media-types,openssl \
       --out /out \
       /usr/local/bin/frankenphp /usr/local/bin/php /usr/local/lib/libphp.so \
       $(find /usr/local/lib/php/extensions -name '*.so') \
