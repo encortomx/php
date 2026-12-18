@@ -1,0 +1,34 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "dependencyDashboard": true,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The FrankenPHP image of each PHP line",
+      "managerFilePatterns": ["/^versions/[^/]+\\.env$/"],
+      "matchStrings": ["FRANKENPHP_IMAGE=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-php(?<compatibility>\\d+\\.\\d+)\\.(?<build>\\d+)-trixie$"
+    },
+    {
+      "customType": "regex",
+      "description": "Images pinned by digest in the test scripts",
+      "managerFilePatterns": ["/^test/[^/]+\\.sh$/"],
+      "matchStrings": ["\"(?<depName>[a-z0-9][a-z0-9./-]*):(?<currentValue>v?\\d[^@\"]*)@(?<currentDigest>sha256:[a-f0-9]{64})\""],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Digest bumps keep the same version: merge them once CI passes",
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "automerge": true
+    },
+    {
+      "description": "New FrankenPHP or PHP versions wait for approval",
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "automerge": false
+    }
+  ]
+}
