@@ -3,21 +3,24 @@
 # whole and with its dpkg metadata, so a scanner can see each one, plus the
 # /usr/local files (PHP, FrankenPHP) that belong to the image itself.
 #
-# Usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] --out DIR ELF...
+# Usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] [--pkg PKG[,PKG...]] --out DIR ELF...
+# --pkg adds packages that carry no ELF, such as tzdata or ca-certificates.
 # Exit codes: 0 done, 2 bad usage, 3 a library has no Debian package,
 #             4 a package in --base has another version.
 set -euo pipefail
 
-usage() { echo "usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] --out DIR ELF..." >&2; exit 2; }
+usage() { echo "usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] [--pkg PKG[,PKG...]] --out DIR ELF..." >&2; exit 2; }
 
 base=""
 keep_bin=""
+extra_pkgs=""
 out=""
 elfs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
     --keep-bin) [ $# -ge 2 ] || usage; keep_bin=",$2,"; shift 2 ;;
+    --pkg) [ $# -ge 2 ] || usage; extra_pkgs="$2"; shift 2 ;;
     --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
     -*) usage ;;
     *) elfs+=("$1"); shift ;;
@@ -61,6 +64,11 @@ for elf in "${elfs[@]}"; do
   done < <(ldd "$elf" 2>/dev/null | awk '/=>/ && $3 ~ /^\// {print $3} /^[ \t]*\// {print $1}')
 done
 [ "$unresolved" = 0 ] || exit 3
+
+for pkg in ${extra_pkgs//,/ }; do
+  dpkg-query -W "$pkg" > /dev/null 2>&1 || { echo "pkg-closure: package $pkg is not installed" >&2; exit 3; }
+  pkgs["$pkg"]=1
+done
 
 status_d=var/lib/dpkg/status.d
 selected=()
@@ -107,6 +115,15 @@ for pkg in "${selected[@]}"; do
     esac
     copy_file "$path"
   done < <(dpkg-query -L "$pkg" | sort)
+  # Some packages point their doc dir at another package's (libgcc-s1 -> gcc-14-base).
+  # Keep the link and the copyright file it leads to.
+  doc="/usr/share/doc/$name"
+  if [ -L "$doc" ] && [ -f "$doc/copyright" ]; then
+    target="$(readlink -f "$doc")"
+    mkdir -p "$tmp/usr/share/doc" "$tmp$target"
+    cp -P "$doc" "$tmp$doc"
+    cp --preserve=mode,timestamps "$target/copyright" "$tmp$target/copyright"
+  fi
   dpkg-query -s "$pkg" > "$tmp/$status_d/$name"
   md5="$(dpkg-query --control-path "$pkg" md5sums 2>/dev/null || true)"
   [ -n "$md5" ] && [ -f "$md5" ] && cp "$md5" "$tmp/$status_d/$name.md5sums"

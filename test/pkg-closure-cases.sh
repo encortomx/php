@@ -28,6 +28,12 @@ pkg-closure --out "$w/c" /usr/local/bin/frankenphp > /dev/null || fail "frankenp
 [ -n "$(getcap "$w/c/usr/local/bin/frankenphp" 2>/dev/null)" ] && fail "file capabilities kept on frankenphp"
 ls "$w/c/$sd" | grep -qi frankenphp && fail "/usr/local ELF got a status.d entry"
 
+for control in "$w/c/$sd"/*; do
+  case "$control" in *.md5sums) continue ;; esac
+  pkg="$(basename "$control")"
+  [ -f "$w/c/usr/share/doc/$pkg/copyright" ] || fail "no copyright file reachable for $pkg"
+done
+
 mkdir -p /opt/fake && cp /usr/lib/*-linux-gnu/libcurl.so.4 /opt/fake/
 LD_LIBRARY_PATH=/opt/fake pkg-closure --keep-bin curl --out "$w/d" /usr/bin/curl > /dev/null 2>&1
 rc=$?
@@ -47,6 +53,11 @@ pkg-closure --base "$w/base" --keep-bin curl --out "$w/f" /usr/bin/curl > /dev/n
 
 pkg-closure --keep-bin curl --out "$w/g" /usr/bin/curl > /dev/null
 diff -r "$w/a" "$w/g" > /dev/null || fail "same input gave a different output"
+
+pkg-closure --pkg tzdata,netbase --out "$w/h" /usr/bin/curl > /dev/null || fail "closure with --pkg exited $?"
+[ -f "$w/h/$sd/tzdata" ] || fail "--pkg did not add tzdata"
+[ -f "$w/h/$sd/netbase" ] || fail "--pkg did not add netbase"
+[ -d "$w/h/usr/share/zoneinfo" ] || fail "--pkg did not copy the files of tzdata"
 
 rm -rf "$w" /opt/fake
 if [ "$failures" -gt 0 ]; then echo "$failures check(s) failed"; exit 1; fi
