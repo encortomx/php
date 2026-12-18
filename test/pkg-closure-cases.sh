@@ -59,6 +59,15 @@ pkg-closure --pkg tzdata,netbase --out "$w/h" /usr/bin/curl > /dev/null || fail 
 [ -f "$w/h/$sd/netbase" ] || fail "--pkg did not add netbase"
 [ -d "$w/h/usr/share/zoneinfo" ] || fail "--pkg did not copy the files of tzdata"
 
+[ -s /etc/image-build-id ] || fail "the builder has no /etc/image-build-id"
+cp /etc/image-build-id "$w/same-id"
+pkg-closure --runtime-build-id "$w/same-id" --keep-bin curl --out "$w/i" /usr/bin/curl > /dev/null || fail "matching build id exited $?"
+echo "another-build" > "$w/other-id"
+pkg-closure --runtime-build-id "$w/other-id" --keep-bin curl --out "$w/j" /usr/bin/curl > /dev/null 2>&1
+rc=$?
+[ "$rc" = 5 ] || fail "different build id: expected exit 5, got $rc"
+[ -e "$w/j" ] && fail "output written despite a different build id"
+
 rm -rf "$w" /opt/fake
 if [ "$failures" -gt 0 ]; then echo "$failures check(s) failed"; exit 1; fi
 echo "pkg-closure: all checks passed"

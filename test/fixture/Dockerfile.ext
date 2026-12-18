@@ -1,0 +1,19 @@
+# The test app plus imagick, added the way an app adds an extension with system
+# libraries: compiled in the paired builder, copied through pkg-closure.
+ARG RUNTIME
+ARG BUILDER
+ARG APP
+
+FROM ${RUNTIME} AS runtime
+
+FROM ${BUILDER} AS ext
+COPY --from=runtime /etc/image-build-id /tmp/runtime-build-id
+COPY --from=runtime /var/lib/dpkg/status.d /tmp/runtime/var/lib/dpkg/status.d
+RUN install-php-extensions imagick \
+ && pkg-closure --base /tmp/runtime --runtime-build-id /tmp/runtime-build-id --out /out \
+      "$(find /usr/local/lib/php/extensions -name imagick.so)" \
+      /usr/local/etc/php/conf.d/docker-php-ext-imagick.ini \
+      $(find /usr/lib/*-linux-gnu/ImageMagick-* -name '*.so')
+
+FROM ${APP}
+COPY --from=ext /out/ /
