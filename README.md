@@ -7,9 +7,8 @@ same defaults, same roles and health checks.
 
 ## Status
 
-The repository is being built. No image has been published yet, so the tags below
-do not exist until the first release. Every example in this file is run by
-`test/readme.sh` against locally built images.
+Images for PHP 8.5 and PHP 8.4 are published to `ghcr.io/encortomx/php`. Every
+example in this file is run by `test/readme.sh` against locally built images.
 
 ## What's inside
 
@@ -43,6 +42,12 @@ do not exist until the first release. Every example in this file is run by
 The same tags exist for `8.4`. Pin images by digest in production and let a tool
 such as Renovate move the digest. A runtime and a builder from the same build carry
 the same `/etc/image-build-id`; use them as a pair when you add extensions.
+
+A build that changes something (PHP, FrankenPHP, a Debian package or this
+repository) gets a [GitHub Release](https://github.com/encortomx/php/releases)
+named after the build, `<YYYYMMDD>.<run>`. Its notes list the dated tags and
+digests of both lines, what changed since the previous release and how to verify
+the signature. A daily rebuild that changes nothing publishes images but no release.
 
 ## Quick start with Docker
 
