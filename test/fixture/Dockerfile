@@ -13,6 +13,8 @@ RUN composer create-project --no-interaction --no-progress --prefer-dist --no-sc
  && cp vendor/laravel/octane/src/Commands/stubs/frankenphp-worker.php public/frankenphp-worker.php \
  && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
 COPY overlay/ /app/
+# What an app with a read-only rootfs does at build time: public/ is not writable later.
+RUN ln -s /var/www/html/storage/app/public /app/public/storage
 
 FROM ${RUNTIME}
 COPY --from=app --chown=0:0 /app /var/www/html
@@ -25,5 +27,4 @@ ENV APP_ENV=production \
     SESSION_DRIVER=array \
     CACHE_STORE=array \
     QUEUE_CONNECTION=sync \
-    DB_CONNECTION=sqlite \
-    DB_DATABASE=/tmp/database.sqlite
+    DB_CONNECTION=sqlite
