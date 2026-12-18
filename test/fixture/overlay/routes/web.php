@@ -18,3 +18,8 @@ Route::get('/defer', function () {
 
     return response()->noContent();
 });
+
+Route::get('/whoami', fn () => response()->json([
+    'remote_addr' => $_SERVER['REMOTE_ADDR'] ?? null,
+    'compat_var' => $_SERVER['COMPAT_VAR'] ?? null,
+]));
