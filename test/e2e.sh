@@ -13,6 +13,8 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 app="${1:?usage: e2e.sh APP_IMAGE}"
+require_memory
+remove_stale_containers
 
 user="$(docker image inspect -f '{{.Config.User}}' "$app" 2>/dev/null)" || exit 2
 case "$user" in
@@ -23,11 +25,11 @@ esac
 work="$(mktemp -d)"
 tm="rw,mode=1777"
 key="base64:$(head -c 32 /dev/urandom | base64)"
-cid="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
+cid="$(run_container --read-only --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs "/tmp:$tm" --tmpfs "/var/www/html/storage:$tm" --tmpfs "/var/www/html/bootstrap/cache:$tm" \
   --tmpfs "/data:$tm" --tmpfs "/config:$tm" \
   -e APP_KEY="$key" -p 127.0.0.1::8080 "$app" 2>/dev/null)"
-trap 'docker rm -f "$cid" >/dev/null 2>&1; rm -rf "$work"' EXIT
+trap 'remove_run_containers; rm -rf "$work"' EXIT
 if [ -z "$cid" ]; then fail "container did not start"; finish; fi
 
 port="$(docker port "$cid" 8080/tcp 2>/dev/null | head -1 | sed 's/.*://')"

@@ -15,13 +15,10 @@ matrix="$root/docs/compat.md"
 declare -A asserted=()
 note() { asserted["$1"]=1; }
 
+require_memory
+remove_stale_containers
 work="$(mktemp -d)"
-containers=()
-cleanup() {
-  [ "${#containers[@]}" -gt 0 ] && docker rm -f "${containers[@]}" > /dev/null 2>&1
-  rm -rf "$work"
-}
-trap cleanup EXIT
+trap 'remove_run_containers; rm -rf "$work"' EXIT
 
 # name|default|status|covered|notes, with backticks and padding removed.
 grep '^| `' "$matrix" | awk -F'|' '{
@@ -52,16 +49,16 @@ pass "image defaults compared with the matrix"
 # --- helpers to run the app
 key="base64:$(head -c 32 /dev/urandom | base64)"
 tm="rw,mode=1777"
+# One app at a time: starting a container removes the previous one of this run.
 start() { # ENV/DOCKER ARGS... [-- COMMAND...] -> container id
-  local args=() cid
+  local args=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   [ "${1-}" = -- ] && shift
-  cid="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
+  remove_run_containers
+  run_container --read-only --cap-drop ALL --security-opt no-new-privileges \
     --tmpfs "/tmp:$tm" --tmpfs "/var/www/html/storage:$tm" --tmpfs "/var/www/html/bootstrap/cache:$tm" \
     --tmpfs "/data:$tm" --tmpfs "/config:$tm" -e APP_KEY="$key" -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
-    "${args[@]}" "$app" "$@")"
-  containers+=("$cid")
-  echo "$cid"
+    "${args[@]}" "$app" "$@"
 }
 port_of() { docker port "$1" "${2:-8080}/tcp" | head -n1 | sed 's/.*://'; }
 wait_up() { # CID [PORT] [PATH]
