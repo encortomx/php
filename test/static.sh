@@ -81,7 +81,7 @@ else
   fail "www-data is not 33:33 with shell /usr/sbin/nologin"
 fi
 
-for f in etc/ld.so.cache etc/ssl/certs/ca-certificates.crt; do
+for f in etc/ld.so.cache etc/ssl/certs/ca-certificates.crt usr/share/licenses/php usr/share/licenses/frankenphp usr/share/licenses/this-image; do
   if grep -qx "$f" "$work/paths"; then pass "$f present"; else fail "$f missing"; fi
 done
 
@@ -95,7 +95,7 @@ if [ -d "$status_dir" ]; then
     doc="usr/share/doc/$pkg"
     if grep -qx "$doc/copyright" "$work/paths"; then
       :
-    elif link="$(grep -E $'\t'"$doc -> " "$work/entries" | head -1)" && [ -n "$link" ]; then
+    elif link="$(grep -F $'\t'"$doc -> " "$work/entries" | head -1)" && [ -n "$link" ]; then
       target="${link##* -> }"
       grep -qx "usr/share/doc/${target##*/}/copyright" "$work/paths" || fail "no copyright file for $pkg"
     else

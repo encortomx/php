@@ -15,6 +15,9 @@ COPY overlay/ /app/
 
 FROM ${RUNTIME}
 COPY --from=app --chown=0:0 /app /var/www/html
+# The code stays root's; only the dirs Laravel writes to belong to the app user.
+COPY --from=app --chown=33:33 /app/storage /var/www/html/storage
+COPY --from=app --chown=33:33 /app/bootstrap/cache /var/www/html/bootstrap/cache
 ENV APP_ENV=production \
     APP_DEBUG=false \
     LOG_CHANNEL=stderr \
