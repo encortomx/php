@@ -15,7 +15,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       curl procps sleepenh tini netbase media-types tzdata ca-certificates libcap2-bin \
  && rm -rf /var/lib/apt/lists/*
-COPY --chmod=755 bin/pkg-closure /usr/local/bin/pkg-closure
+COPY --chmod=755 bin/pkg-closure bin/set-app-id /usr/local/bin/
 # gd without AVIF: its AV1 codecs weigh ~21 MB installed and the runtime has a
 # 79 MB budget. --with-avif is only added when asked for.
 RUN apt-get update \
@@ -46,6 +46,8 @@ RUN set -eu; \
     cp -L /etc/ssl/certs/ca-certificates.crt /out/etc/ssl/certs/; \
     cp /etc/image-build-id /out/etc/image-build-id; \
     cp /usr/share/licenses/this-image /usr/share/licenses/php /usr/share/licenses/frankenphp /out/usr/share/licenses/; \
+    set-app-id 33 33 --out /tmp/app-id; \
+    cp -a /tmp/app-id/etc/passwd /tmp/app-id/etc/group /out/etc/; \
     cp -a /rootfs-static/. /out/; \
     find /out/etc/frankenphp -name .keep -delete; \
     mkdir -p /out/tmp /out/data /out/config /out/var/www/html; \

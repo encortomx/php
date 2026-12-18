@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Writes /etc/passwd, /etc/group and the Laravel writable dirs for the app user
+# (www-data) at another uid:gid. An app copies the result over the runtime:
+#   FROM <builder> AS id
+#   RUN set-app-id 1000 1000 --out /out
+#   ...
+#   COPY --from=id /out/ /
+# Usage: set-app-id UID GID --out DIR
+# Exit codes: 0 done, 2 bad usage or an id outside 1..65534.
+set -euo pipefail
+
+usage() { echo "usage: set-app-id UID GID --out DIR" >&2; exit 2; }
+[ $# -eq 4 ] && [ "$3" = --out ] || usage
+uid="$1"
+gid="$2"
+out="$4"
+
+valid_id() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65534 ]; }
+if ! valid_id "$uid" || ! valid_id "$gid"; then
+  echo "set-app-id: uid and gid must be numbers between 1 and 65534" >&2
+  exit 2
+fi
+[ ! -e "$out" ] || { echo "set-app-id: $out already exists" >&2; exit 2; }
+
+base="${APP_BASE_DIR:-/var/www/html}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir -p "$tmp/etc"
+printf 'root:x:0:0:root:/root:/usr/sbin/nologin\nwww-data:x:%s:%s:www-data:/var/www:/usr/sbin/nologin\n' "$uid" "$gid" > "$tmp/etc/passwd"
+printf 'root:x:0:\nwww-data:x:%s:\n' "$gid" > "$tmp/etc/group"
+chmod 644 "$tmp/etc/passwd" "$tmp/etc/group"
+
+for dir in storage/app/public storage/framework/cache/data storage/framework/sessions \
+  storage/framework/testing storage/framework/views storage/logs bootstrap/cache; do
+  mkdir -p "$tmp$base/$dir"
+done
+chown -R "$uid:$gid" "$tmp$base/storage" "$tmp$base/bootstrap/cache"
+chmod 755 "$tmp$base" "$tmp$base/bootstrap"
+
+mkdir -p "$(dirname "$out")"
+mv "$tmp" "$out"
+trap - EXIT
