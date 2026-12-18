@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Builds a rootfs fragment from ELF files: copies every Debian package they need,
+# whole and with its dpkg metadata, so a scanner can see each one, plus the
+# /usr/local files (PHP, FrankenPHP) that belong to the image itself.
+#
+# Usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] --out DIR ELF...
+# Exit codes: 0 done, 2 bad usage, 3 a library has no Debian package,
+#             4 a package in --base has another version.
+set -euo pipefail
+
+usage() { echo "usage: pkg-closure [--base DIR] [--keep-bin PKG[,PKG...]] --out DIR ELF..." >&2; exit 2; }
+
+base=""
+keep_bin=""
+out=""
+elfs=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
+    --keep-bin) [ $# -ge 2 ] || usage; keep_bin=",$2,"; shift 2 ;;
+    --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
+    -*) usage ;;
+    *) elfs+=("$1"); shift ;;
+  esac
+done
+[ -n "$out" ] && [ "${#elfs[@]}" -gt 0 ] || usage
+[ ! -e "$out" ] || { echo "pkg-closure: $out already exists" >&2; exit 2; }
+
+owner_of() { dpkg -S "$1" 2>/dev/null | grep -v '^diversion' | head -n1 | cut -d: -f1 || true; }
+
+# The usrmerge links make /lib/x and /usr/lib/x the same file; copy to one place.
+canonical() { printf '%s/%s\n' "$(readlink -f "$(dirname "$1")")" "$(basename "$1")"; }
+
+declare -A pkgs=() local_files=()
+unresolved=0
+add_dependency() {
+  local path="$1" real owner
+  real="$(readlink -f "$path")"
+  case "$real" in
+    /usr/local/*) local_files["$path"]=1; local_files["$real"]=1; return ;;
+  esac
+  owner="$(owner_of "$path")"
+  [ -n "$owner" ] || owner="$(owner_of "$real")"
+  if [ -z "$owner" ]; then
+    echo "pkg-closure: no Debian package owns $path" >&2
+    unresolved=1
+    return
+  fi
+  pkgs["$owner"]=1
+}
+
+for elf in "${elfs[@]}"; do
+  [ -e "$elf" ] || { echo "pkg-closure: $elf does not exist" >&2; exit 2; }
+  add_dependency "$elf"
+  if ldd "$elf" 2>/dev/null | grep -q 'not found'; then
+    echo "pkg-closure: $elf has a library the loader cannot find" >&2
+    unresolved=1
+  fi
+  while read -r lib; do
+    add_dependency "$lib"
+  done < <(ldd "$elf" 2>/dev/null | awk '/=>/ && $3 ~ /^\// {print $3} /^[ \t]*\// {print $1}')
+done
+[ "$unresolved" = 0 ] || exit 3
+
+status_d=var/lib/dpkg/status.d
+selected=()
+for pkg in $(printf '%s\n' "${!pkgs[@]}" | sort); do
+  name="${pkg%%:*}"
+  if [ -n "$base" ] && [ -f "$base/$status_d/$name" ]; then
+    have="$(awk -F': ' '/^Version:/{print $2; exit}' "$base/$status_d/$name")"
+    want="$(dpkg-query -W -f='${Version}' "$pkg")"
+    if [ "$have" != "$want" ]; then
+      echo "pkg-closure: $name is $have in the base and $want here" >&2
+      exit 4
+    fi
+    continue
+  fi
+  selected+=("$pkg")
+done
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/$status_d"
+
+copy_file() {
+  local src="$1" dest
+  dest="$(canonical "$src")"
+  mkdir -p "$tmp$(dirname "$dest")"
+  cp -P --preserve=mode,timestamps "$src" "$tmp$dest"
+}
+
+for pkg in "${selected[@]}"; do
+  name="${pkg%%:*}"
+  while read -r path; do
+    if [ -d "$path" ] && [ ! -L "$path" ]; then
+      case "$path" in
+        /usr/share/doc*|/usr/share/man*|/usr/share/locale*|/usr/share/info*|/usr/share/lintian*) ;;
+        *) mkdir -p "$tmp$(readlink -f "$path")" ;;
+      esac
+      continue
+    fi
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    case "$path" in
+      /usr/share/doc/*/copyright) ;;
+      /usr/share/doc/*|/usr/share/man/*|/usr/share/locale/*|/usr/share/info/*|/usr/share/lintian/*) continue ;;
+      /bin/*|/sbin/*|/usr/bin/*|/usr/sbin/*) [[ "$keep_bin" == *",$name,"* ]] || continue ;;
+    esac
+    copy_file "$path"
+  done < <(dpkg-query -L "$pkg" | sort)
+  dpkg-query -s "$pkg" > "$tmp/$status_d/$name"
+  md5="$(dpkg-query --control-path "$pkg" md5sums 2>/dev/null || true)"
+  [ -n "$md5" ] && [ -f "$md5" ] && cp "$md5" "$tmp/$status_d/$name.md5sums"
+done
+
+for elf in "${elfs[@]}"; do
+  case "$(readlink -f "$elf")" in /usr/local/*) local_files["$elf"]=1 ;; esac
+done
+for path in $(printf '%s\n' "${!local_files[@]}" | sort); do
+  mkdir -p "$tmp$(dirname "$path")"
+  cp -P --preserve=mode,timestamps "$path" "$tmp$path"
+done
+
+mkdir -p "$(dirname "$out")"
+mv "$tmp" "$out"
+trap - EXIT
