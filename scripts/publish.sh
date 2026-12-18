@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Joins the per-architecture images of one line into multi-arch images, checks
 # they hold exactly the tested manifests, signs them, verifies the signature, the
-# platforms and the SBOM, and only then moves the line tags.
-# Usage: publish.sh DIGESTS_DIR LINE RUN_NUMBER SIGNING_IDENTITY   (IMAGE in the env)
+# platforms and the SBOM, and only then moves the line tags. Writes the line's
+# manifest to RELEASE_DIR/LINE.json for scripts/release-notes.py.
+# Usage: publish.sh DIGESTS_DIR LINE RUN_NUMBER SIGNING_IDENTITY RELEASE_DIR   (IMAGE in the env)
 set -euo pipefail
-dir="${1:?}" line="${2:?}" run="${3:?}" identity="${4:?}"
+dir="${1:?}" line="${2:?}" run="${3:?}" identity="${4:?}" release="${5:?}"
 image="${IMAGE:?IMAGE is required, such as ghcr.io/encortomx/php}"
 amd="$dir/digests-$line-amd64"
 arm="$dir/digests-$line-arm64"
@@ -48,4 +49,21 @@ sys.exit(0 if sbom and all(v.get("SPDX") for v in sbom.values()) else "no SPDX S
 
   docker buildx imagetools create -t "$image:$line$suffix" "$image@$index"
   echo "published $dated and $image:$line$suffix ($index)"
+  printf '%s %s %s\n' "$dated" "$image:$line$suffix" "$index" > "$dir/published-$target"
 done
+
+mkdir -p "$release"
+python3 - "$dir" "$amd" "$line" "$php" "$date.$run" > "$release/$line.json" <<'PY'
+import json, sys
+from pathlib import Path
+dir, amd, line, php, build = sys.argv[1:]
+def published(target):
+    tag, moving, digest = Path(f"{dir}/published-{target}").read_text().split()
+    return {"tag": tag, "moving": moving, "digest": digest}
+json.dump({
+    "line": line, "php": php, "build": build,
+    "frankenphp": Path(f"{amd}/frankenphp-version").read_text().strip(),
+    "runtime": published("runtime"), "builder": published("builder"),
+    "packages": {target: json.loads(Path(f"{amd}/packages-{target}.json").read_text()) for target in ("runtime", "builder")},
+}, sys.stdout, indent=2)
+PY

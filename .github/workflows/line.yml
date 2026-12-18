@@ -121,6 +121,13 @@ jobs:
             echo "$published" > "digests/$target"
           done
           docker run --rm --entrypoint php localhost:5000/php:runtime -r 'echo PHP_VERSION;' > digests/php-version
+          # What the release notes compare between builds.
+          echo "$FRANKENPHP_IMAGE" | sed -E 's|^[^:]*:([0-9.]+)-php.*|\1|' > digests/frankenphp-version
+          docker run --rm --entrypoint php localhost:5000/php:runtime \
+            -r 'foreach (glob("/var/lib/dpkg/status.d/*") as $f) { echo file_get_contents($f), "\n"; }' \
+            | scripts/dpkg-versions.py > digests/packages-runtime.json
+          docker run --rm --entrypoint dpkg-query localhost:5000/php:builder -W -f='Package: ${Package}\nVersion: ${Version}\n\n' \
+            | scripts/dpkg-versions.py > digests/packages-builder.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.publish
@@ -165,4 +172,10 @@ jobs:
           LINE: ${{ inputs.line }}
           RUN: ${{ github.run_number }}
           IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/line.yml@${{ github.ref }}
-        run: ./scripts/publish.sh digests "$LINE" "$RUN" "$IDENTITY"
+        run: ./scripts/publish.sh digests "$LINE" "$RUN" "$IDENTITY" release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ inputs.line }}
+          path: release/
+          retention-days: 1

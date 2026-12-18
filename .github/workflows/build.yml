@@ -2,6 +2,7 @@ name: build
 
 # Daily rebuild, every push to main or a ci/ branch, and manual runs; only main
 # publishes. Each PHP line is its own job: one line failing never blocks the other.
+# A GitHub Release follows a publish only when something changed since the last one.
 on:
   schedule:
     - cron: "0 5 * * *"
@@ -40,6 +41,14 @@ jobs:
           printf '%s\n' "$PRIVATE_NAMES" > "$names"
           ./test/privacy.sh --names "$names"
 
+  release-notes-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./test/release-notes.sh
+
   line-8-5:
     needs: privacy
     uses: ./.github/workflows/line.yml
@@ -65,3 +74,33 @@ jobs:
       line: "8.4"
       publish: ${{ github.ref == 'refs/heads/main' }}
       simulate_failure: ${{ inputs.simulate_failure == '8.4' }}
+
+  release:
+    needs: [release-notes-test, line-8-5, line-8-4]
+    # Runs when at least one line published; the notes say which one did not.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && needs.release-notes-test.result == 'success'
+      && (needs.line-8-5.result == 'success' || needs.line-8-4.result == 'success')
+    runs-on: ubuntu-24.04
+    # The release environment only accepts main, so no other branch can release.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: lines
+          merge-multiple: true
+
+      - name: Release what changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/line.yml@${{ github.ref }}
+        run: ./scripts/release.sh lines "$IDENTITY"
