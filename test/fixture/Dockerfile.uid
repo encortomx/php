@@ -1,0 +1,9 @@
+# The test app with its user moved to 1001:1001 through set-app-id.
+ARG BUILDER
+ARG APP
+
+FROM ${BUILDER} AS id
+RUN set-app-id 1001 1001 --out /out
+
+FROM ${APP}
+COPY --from=id /out/ /
