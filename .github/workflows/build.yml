@@ -1,12 +1,12 @@
 name: build
 
-# Daily rebuild, every push to main, and manual runs. Each PHP line is its own
-# job: one line failing never blocks the other.
+# Daily rebuild, every push to main or a ci/ branch, and manual runs; only main
+# publishes. Each PHP line is its own job: one line failing never blocks the other.
 on:
   schedule:
     - cron: "0 5 * * *"
   push:
-    branches: [main]
+    branches: [main, "ci/**"]
   workflow_dispatch:
     inputs:
       simulate_failure:
