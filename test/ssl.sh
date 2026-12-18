@@ -42,9 +42,11 @@ subject() { # CID PORT SERVERNAME
     "openssl s_client -connect 127.0.0.1:$2 -servername $3 </dev/null 2>/dev/null | openssl x509 -noout -subject 2>/dev/null"
 }
 make_cert() { # NAME CN
-  docker run --rm --user 0 -v "$work":/w:Z --entrypoint openssl "$builder" req -x509 -newkey rsa:2048 -nodes \
-    -keyout "/w/$1.key" -out "/w/$1.crt" -days 2 -subj "/CN=$2" > /dev/null 2>&1
-  chmod 644 "$work/$1.key" "$work/$1.crt"
+  # chmod inside the container: with rootful Docker the files belong to root on
+  # the host, and www-data must read the key.
+  docker run --rm --user 0 -v "$work":/w:Z --entrypoint sh "$builder" -c \
+    "openssl req -x509 -newkey rsa:2048 -nodes -keyout /w/$1.key -out /w/$1.crt -days 2 -subj /CN=$2 \
+     && chmod 644 /w/$1.key /w/$1.crt" > /dev/null 2>&1
 }
 
 hc="$(docker image inspect -f '{{json .Config.Healthcheck}}' "$app" 2>/dev/null)"
