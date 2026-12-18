@@ -32,7 +32,8 @@ docker run --rm --user 0 --entrypoint bash "$builder" -c '
 tag="$(fixture_tag php-fixture:uid1001)"
 # shellcheck disable=SC2086
 if ${FIXTURE_BUILD:-docker build --load} -q -f "$here/fixture/Dockerfile.uid" \
-     --build-arg BUILDER="$builder" --build-arg APP="$app" -t "$tag" "$here/fixture" > /dev/null 2>&1; then
+     --build-arg BUILDER="$builder" --build-arg APP="$app" -t "$tag" "$here/fixture" > /dev/null 2>&1 \
+   && local_image "$tag"; then
   trap 'docker rmi -f "$tag" > /dev/null 2>&1' EXIT
   out="$(docker run --rm --entrypoint php "$tag" -r 'echo posix_getuid(), " ", file_put_contents("/var/www/html/storage/logs/probe.log", "x") === 1 ? "write-ok" : "write-failed";' 2>&1)"
   if [ "$out" = "1001 write-ok" ]; then pass "the app runs as 1001 and writes to storage"; else fail "app with uid 1001: ${out:0:200}"; fi

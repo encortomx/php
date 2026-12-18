@@ -71,3 +71,7 @@ stop_container() { [ -n "${1-}" ] && docker rm -f "$1" > /dev/null 2>&1; return 
 # (FIXTURE_REGISTRY=localhost:5000) because buildx builders cannot see the
 # Docker daemon's images; locally the plain name is used.
 fixture_tag() { echo "${FIXTURE_REGISTRY:+$FIXTURE_REGISTRY/}$1"; }
+
+# An image pushed straight to that registry is not in the daemon until pulled,
+# and docker image inspect, save and run --rm output all need it there.
+local_image() { docker image inspect "$1" > /dev/null 2>&1 || docker pull -q "$1" > /dev/null; }
