@@ -1,0 +1,24 @@
+#!/bin/sh
+# Health check for one role of the image, picked by the name it is called with:
+# healthcheck-octane, -horizon, -nightwatch ask Laravel for the role's status;
+# healthcheck-queue, -schedule, -reverb look for the role's process.
+# Exit 0 when the role is up, 1 with a one-line reason when it is not.
+set -u
+
+artisan="${APP_BASE_DIR:-/var/www/html}/artisan"
+
+process_is_running() {
+  pgrep -f "$1" > /dev/null && return 0
+  echo "healthcheck: no $1 process is running" >&2
+  return 1
+}
+
+case "${0##*/}" in
+  healthcheck-octane) exec php "$artisan" octane:status ;;
+  healthcheck-horizon) exec php "$artisan" horizon:status ;;
+  healthcheck-nightwatch) exec php "$artisan" nightwatch:status ;;
+  healthcheck-queue) process_is_running "artisan queue:work" ;;
+  healthcheck-schedule) process_is_running "artisan schedule:work" ;;
+  healthcheck-reverb) process_is_running "artisan reverb:start" ;;
+  *) echo "healthcheck: call me as healthcheck-<role>, not ${0##*/}" >&2; exit 2 ;;
+esac
