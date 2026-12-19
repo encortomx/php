@@ -35,6 +35,8 @@ check_app() { # CID LABEL
   [ "$(curl -s -m 10 "http://127.0.0.1:$port/concurrency" | tr -d ' \n')" = '{"a":1,"b":2}' ] && pass "$2: Concurrency::run works" || fail "$2: Concurrency::run fails"
   out="$(docker exec "$1" php -r 'echo file_put_contents("/var/www/html/storage/logs/docker-probe.log", "x") === 1 ? "ok" : "no";' 2>&1)"
   [ "$out" = ok ] && pass "$2: the app writes to storage" || fail "$2: cannot write to storage: ${out:0:120}"
+  out="$(docker exec "$1" php -r 'foreach (["/data", "/config"] as $d) echo is_writable($d) ? "" : "$d ";' 2>&1)"
+  [ -z "$out" ] && pass "$2: Caddy can write to /data and /config" || fail "$2: not writable: ${out:0:120}"
 }
 
 # Plain docker run, as on a single server: no flags beyond the port.

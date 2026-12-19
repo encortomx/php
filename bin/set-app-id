@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Writes /etc/passwd, /etc/group and the Laravel writable dirs for the app user
-# (www-data) at another uid:gid. An app copies the result over the runtime:
+# Writes /etc/passwd, /etc/group, the Laravel writable dirs and Caddy's /data
+# and /config for the app user (www-data) at another uid:gid. An app copies the
+# result over the runtime:
 #   FROM <builder> AS id
 #   RUN set-app-id 1000 1000 --out /out
 #   ...
@@ -35,7 +36,8 @@ for dir in storage/app/public storage/framework/cache/data storage/framework/ses
   storage/framework/testing storage/framework/views storage/logs bootstrap/cache; do
   mkdir -p "$tmp$base/$dir"
 done
-chown -R "$uid:$gid" "$tmp$base/storage" "$tmp$base/bootstrap/cache"
+mkdir -p "$tmp/data" "$tmp/config"
+chown -R "$uid:$gid" "$tmp$base/storage" "$tmp$base/bootstrap/cache" "$tmp/data" "$tmp/config"
 chmod 755 "$tmp$base" "$tmp$base/bootstrap"
 
 mkdir -p "$(dirname "$out")"

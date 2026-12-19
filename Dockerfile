@@ -58,9 +58,10 @@ RUN set -eu; \
     cp /usr/share/licenses/this-image /usr/share/licenses/php /usr/share/licenses/frankenphp /out/usr/share/licenses/; \
     set-app-id 33 33 --out /tmp/app-id; \
     cp -a /tmp/app-id/etc/passwd /tmp/app-id/etc/group /out/etc/; \
+    cp -a /tmp/app-id/data /tmp/app-id/config /out/; \
     cp -a /rootfs-static/. /out/; \
     find /out/etc/frankenphp -name .keep -delete; \
-    mkdir -p /out/tmp /out/data /out/config /out/var/www/html; \
+    mkdir -p /out/tmp /out/var/www/html; \
     chmod 1777 /out/tmp; \
     find /out -xdev -type f -perm /6000 -exec chmod a-s {} +
 
